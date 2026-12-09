@@ -1,0 +1,65 @@
+---
+title: "Reproducing Table 2 from the paper"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Reproducing Table 2 from the paper}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
+```
+
+Table 2 of Balzer *et al.* (2023) reports the finite-sample performance of
+the Two-Stage TMLE under the paper's main simulation: 500 replicates of
+a 30-cluster CRT with post-baseline causes of missingness. This vignette
+reproduces the Two-Stage TMLE rows of that table.
+
+The vignette is set to `eval = FALSE` because each replicate is slow
+(Stage 1 fits Super Learner inside every cluster, then Stage 2 fits a
+TMLE with cross-validated APS): about 7 seconds per replicate on a recent
+laptop, so about an hour for the full 500. For a quick run, use fewer
+replications, e.g. `reps = 50` (the default, 3, takes seconds).
+
+```{r setup-libs}
+library(crtmle)
+```
+
+## Run the simulation
+
+`sim_study_balzer2023()` runs the paper's main simulation: for each of
+`reps` trials it simulates one trial (`sim_crt_mean()`), runs Stage 1 (a TMLE of
+each cluster's mean, adjusting measurement for `X1`, `X2` and `M`, with Super
+Learner over the mean, a main-terms glm and a GAM), and Stage 2 with Adaptive
+Pre-specification twice: the risk difference with the pairs broken, and the
+risk ratio with the pairs kept. As the paper's code, the candidates are `X1.c`
+and `X2.c` (without the unadjusted estimator), and the variable selected for
+the outcome regression is removed from the propensity-score candidates. The
+true effects come from a counterfactual population of 5000 clusters
+(computed inside `sim_study_balzer2023()`); the paper reports `RD = -9.1%` and `aRR = 0.88`.
+
+```{r sim}
+res <- sim_study_balzer2023(reps = 500, J = 30, n = c(100, 150, 200),
+                            truth_J = 5000, seed = 1)
+res
+```
+
+Each row is one estimator: the true value (`truth`), the average point
+estimate (`pt`), the bias, the standard deviation of the estimates (`sd`, the
+paper's σ; on the log scale for the ratio), the average standard
+error (`se`, σ̂), the CI coverage and the power. With the same
+seed, `sim_study_balzer2023()` gives exactly the results of this vignette's
+earlier loop over `sim_crt_mean()`, `stage1_mean()` and Stage 2.
+
+## Expected results
+
+From Table 2 of the paper (the two Two-Stage TMLE rows):
+
+| Scale | pt | bias | σ (MC) | σ̂ (avg) | CI cov | power |
+|---|---|---|---|---|---|---|
+| RD, break match  | -9.8% | -0.7% | 0.038 | 0.046 | 98.8% | 52.8% |
+| aRR, keep match  | 0.9   | 0.0   | 0.051 | 0.058 | 96.8% | 57.8% |
+
+The package's output will match these to within Monte Carlo noise
+(500 reps is enough to get the second decimal right).

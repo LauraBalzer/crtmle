@@ -1,0 +1,219 @@
+---
+title: "Two-Stage TMLE: walkthrough"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Two-Stage TMLE: walkthrough}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+This vignette walks through the Two-Stage TMLE of Balzer *et al.*
+(2023) on simulated cluster randomized trial (CRT) data. We will:
+
+1. Generate one simulated CRT (30 clusters, 100-200 participants per cluster,
+   pair-matched, post-baseline missingness).
+2. Run **Stage 1**: within each cluster, an individual-level TMLE that
+   adjusts for differential outcome measurement.
+3. Run **Stage 2**: a cluster-level TMLE with Adaptive Pre-specification
+   that picks the adjustment variable that maximizes empirical efficiency.
+4. Inspect point estimates, 95% confidence intervals, and the IC-based
+   variance.
+
+## Generate a single trial
+
+`sim_crt_mean()` simulates one trial from the main simulation of the paper
+(Section 4).
+
+```{r generate}
+library(crtmle)
+library(data.table)
+
+set.seed(1)
+d <- sim_crt_mean(J = 30, n = c(100, 150, 200))
+head(d)
+```
+
+Each row is a participant: `id` is the cluster, `pair` the matched pair, `A`
+the cluster-level treatment, `X1`, `X2` baseline covariates and `M` a
+post-baseline covariate; `X1.c`, `X2.c` are the cluster means of `X1`, `X2`.
+`Delta` indicates whether the outcome was measured, and `Y` is the outcome,
+`NA` when it was not. Measurement depends on the arm and on `M`, so the mean
+of the measured outcomes is biased for the cluster mean:
+
+```{r measured}
+d[, .(measured = mean(Delta)), by = A]
+```
+
+## Stage 1: cluster-specific endpoints
+
+Stage 1 estimates each cluster's mean outcome, controlling for differential
+measurement. `stage1_mean()` fits, within each cluster separately, a TMLE
+with measurement as the censoring node, adjusting for `X1`, `X2` and `M`.
+For comparison, the unadjusted Stage 1 estimate (the mean of the measured
+outcomes) is the same call without `adj_covars`.
+
+```{r stage1}
+stage1 <- stage1_mean(d, "Y", adj_covars = c("X1", "X2", "M"),
+                      sl_library = c("SL.mean", "SL.glm", "SL.gam"),
+                      clust_cov = c("X1.c", "X2.c"))
+stage1[, unadj := stage1_mean(d, "Y")$est]
+stage1
+```
+
+Each row is one cluster: `est` is the TMLE estimate of the cluster mean and
+`unadj` the mean of the measured outcomes. The two differ because
+measurement depends on the covariates.
+
+For an endpoint that is a ratio of two cluster means, use `stage1_ratio()`;
+for anything else (several endpoints per cluster, longitudinal data), pass
+your own per-cluster estimator to `stage1_apply()`.
+
+## Stage 2: intervention effect with Adaptive Pre-specification
+
+Stage 2 takes those cluster-specific endpoints and fits a cluster-level
+TMLE comparing intervention to control. Adaptive Pre-specification picks
+the single adjustment variable that minimizes the cross-validated variance
+of the resulting estimator. For this trial we let APS choose from `X1.c`,
+`X2.c`, or no adjustment (`U`).
+
+```{r stage2}
+stage2_in <- copy(stage1)
+stage2_in[, Y := est]              # use the Stage 1 TMLE as outcome
+stage2_in <- add_weights(stage2_in, level = "cluster")
+
+est <- stage2_tmle(
+  data = stage2_in,
+  effect = "difference",
+  level = "cluster",
+  break_match = FALSE,              # preserve the matched pairs
+  aps = TRUE,                       # Adaptive Pre-specification over:
+  outcome_adj = c("X1.c", "X2.c"),  #   candidates for the outcome regression
+  pscore_adj = c("X1.c", "X2.c")    #   candidates for the propensity score
+)
+est
+```
+
+Printed, the result summarizes the fit. It is a one-row `data.table`, whose
+key columns are:
+
+* `est`: point estimate of the additive effect (back-transformed to the
+  natural scale for ratios).
+* `ci_lo`, `ci_hi`: 95% confidence interval.
+* `se`: IC-based standard error, on the log scale for `"ratio"` and
+  `"odds_ratio"`.
+* `pval`: two-sided p-value (use `one_sided = TRUE` and `alt_smaller` to
+  test a one-sided alternative); `df`: the degrees of freedom used.
+* `q_adj`, `g_adj`: the candidate APS chose for the outcome regression and the
+  propensity score (1 = the unadjusted estimator `"U"`, then each covariate
+  in the order given; -99 = no propensity-score selection).
+* `cv_ci_lo`, `cv_ci_hi`, `cv_pval`, ...: the inference from the
+  cross-validated variance, which also accounts for the selection.
+
+```{r est-columns}
+est[, .(est, ci_lo, ci_hi, se, pval, df, q_adj, g_adj)]
+```
+
+Several effects for the same endpoint can be collected with `as_stage2_list()`
+and, across endpoints and subgroups, flattened into one table with
+`flatten_stage2()`.
+
+## Single-stage TMLE
+
+When individual-level data are analyzed in one step, with participants
+clustered by `id`, `single_stage_tmle()` estimates the treatment-specific
+means, the additive effect and the relative effect with `ltmle`, and
+`ic_contrast()` compares two such fits (for example two subgroups):
+
+```{r single}
+f <- single_stage_tmle(d, "Y", arm_col = "A", adj = c("X1", "X2"), id_col = "id")
+f$ests
+```
+
+## Contrasts between subgroups
+
+Is the effect different in two subgroups of participants? Estimate it in each
+subgroup, with the same clusters, and compare the two fits with
+`ic_contrast()`. Here the subgroups are the participants with `X2` above and
+below their cluster's median, so every cluster contributes to both:
+
+```{r contrast}
+d[, upper := X2 > median(X2), by = id]
+stage2_in_sub <- function(rows) {
+  s1 <- stage1_mean(d[rows], "Y", adj_covars = c("X1", "M"), clust_cov = c("X1.c", "X2.c"))
+  s1[, Y := est]
+  add_weights(s1, level = "cluster")
+}
+f_upper <- stage2_tmle(stage2_in_sub(d$upper), effect = "difference", outcome_adj = "X1.c", return_ic = TRUE)
+f_lower <- stage2_tmle(stage2_in_sub(!d$upper), effect = "difference", outcome_adj = "X1.c", return_ic = TRUE)
+ic_contrast(f_upper, f_lower)
+```
+
+`diff_diff` is the difference between the two subgroups' additive effects (here
+the Stage 2 fits are `effect = "difference"`; ratio fits give `ratio_ratio`,
+the ratio of their relative effects). Inference comes from the
+per-cluster influence curves that `return_ic = TRUE` returns (`ics`): the
+influence curve of a difference is the difference of the influence curves,
+ratios use the delta method on the log scale, and the CI uses a
+t-distribution with `J - 2` df. `estimate = "treatment"` (or `"control"`)
+compares one arm's mean between the subgroups instead. The same works for
+`single_stage_tmle()` fits (with `id_col`) and `single_stage_mean()` fits
+(with `id_col` and `return_ic = TRUE`).
+
+The two fits' influence curves are matched by cluster id, not by position or
+number, so the ids must be the true cluster ids: renumbering the clusters
+within each subgroup (e.g. 1 to 8 in both) would make different clusters look
+like the same ones and give a wrong variance. Both fits must cover the same
+clusters; contrasts between subgroups made of different clusters (for
+example, countries) are not supported in this version (crtmle 1.0.0):
+`ic_contrast()` stops.
+
+## When to use what
+
+* `effect`: `"ratio"` (relative effect, the default), `"difference"`
+  (additive effect) or `"odds_ratio"`. The paper focuses on the difference and
+  the ratio; the odds ratio is supported but not validated against published
+  results.
+* `level`: `"cluster"` for the cluster-level effect (each cluster weighted
+  equally), `"individual"` for the individual-level effect (each participant
+  weighted equally). The two coincide when cluster sizes are equal. The
+  weights are computed when the data have no `alpha` column; cluster-level
+  data at the individual level need the cluster sizes in a column `n_indv`.
+* `break_match`: in pair-matched designs, `FALSE` preserves the matches
+  (variance estimated over `N/2` pair sums; `t` with `N/2 - 1` df) and
+  `TRUE` treats clusters as independent (variance over `N` clusters;
+  `t` with `N - 2` df). The paper recommends preserving the matches when
+  pair-matching was used for randomization; doing so typically yields
+  more power.
+* Degrees of freedom: Stage 2 uses a t-distribution with `N - 2` df (or
+  `N/2 - 1` when preserving the matches) when that is at most 40, and the
+  normal distribution above. This deliberately differs from the paper, which
+  uses the t-distribution throughout: the package keeps the rule of the SEARCH
+  analysis code, because Stage 2 is used beyond the trials in the paper,
+  including analyses with many independent units. Above 40 df the two differ
+  little (97.5% quantile 2.02 vs 1.96). The single-stage functions and
+  `ic_contrast()` use t with `n - 2` df always.
+* `aps`: `TRUE` runs Adaptive Pre-specification over the candidates in
+  `outcome_adj` / `outcome_form` and `pscore_adj` / `pscore_form`: the
+  unadjusted estimator, each covariate alone in a main-terms glm, and, for
+  each other algorithm listed (`"step"`, `"step.interaction"`, `"lasso"`,
+  `"mars"`), all the covariates together. `FALSE` (the default) uses the one
+  adjustment set and algorithm you give (`"U"`: none).
+* `sample_effect`: `TRUE` (default) for inference on the sample effect (the
+  clusters in the trial), `FALSE` for the population effect.
+* `targeting`: `FALSE` skips the TMLE targeting step (the plug-in estimator);
+  with `outcome_adj = "U"` this is the unadjusted estimator.
+
+## References
+
+Balzer L.B., van der Laan M., Ayieko J., Kamya M., Chamie G., Schwab J.,
+Havlir D.V., Petersen M.L. (2023). Two-Stage TMLE to reduce bias and improve efficiency in cluster randomized
+trials. *Biostatistics* 24(2):502-517. <https://doi.org/10.1093/biostatistics/kxab043>
+
+Balzer L.B., van der Laan M., Petersen M., SEARCH Consortium (2016).
+**Adaptive pre-specification in randomized trials with and without
+pair-matching.**
+*Statistics in Medicine* 35(10):4528-4545.

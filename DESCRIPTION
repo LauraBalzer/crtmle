@@ -1,0 +1,37 @@
+Package: crtmle
+Title: TMLE for Cluster Randomized Trials
+Version: 1.0.0
+Authors@R: c(
+    person("Laura B.", "Balzer", role = c("aut", "cre", "cph"),
+           email = "laura.balzer@berkeley.edu",
+           comment = c(ORCID = "0000-0002-3730-410X")),
+    person("Joshua", "Schwab", role = "aut",
+           email = "jschwab77@berkeley.edu",
+           comment = c(ORCID = "0000-0002-9436-1805")),
+    person("Joy Zora", "Nakato", role = "ctb",
+           comment = c(ORCID = "0009-0007-8193-4989")))
+Description: Implements Targeted Machine Learning Estimation (TMLE) for estimation and inference in cluster randomized trials (CRTs), where strategies are randomized to groups (e.g. communities or health facilities). The main approach is Two-Stage TMLE, which was developed to minimize missing data bias and maximize power in CRTs (Balzer et al. (2023) <doi:10.1093/biostatistics/kxab043>). In Stage 1, a TMLE is fit within each cluster separately to adjust for differential missingness/censoring at the individual-level. In Stage 2, another TMLE is fit with Adaptive Pre-specification to flexibly select the cluster-level adjustment approach that optimizes precision, while preserving Type-I error control. The package also includes a more conventional single-stage TMLE, which pools across clusters and individuals to simultaneously account for missing/censored outcomes at individual-level and evaluate the effect of the cluster-level intervention.
+License: GPL-3
+Encoding: UTF-8
+Language: en-US
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.3
+Depends:
+    R (>= 4.1)
+Imports:
+    data.table (>= 1.14.0),
+    ltmle (>= 1.3.0),
+    stats
+Suggests:
+    earth,
+    gam,
+    glmnet (>= 4.1-10),
+    knitr,
+    nbpMatching,
+    rmarkdown,
+    SuperLearner (>= 2.0-40),
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3
+VignetteBuilder: knitr
+URL: https://github.com/LauraBalzer/crtmle
+BugReports: https://github.com/LauraBalzer/crtmle/issues

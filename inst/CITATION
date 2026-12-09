@@ -1,0 +1,53 @@
+bibentry(
+  bibtype = "Manual",
+  header = "To cite the crtmle package:",
+  title = paste0("crtmle: ", meta$Title),
+  author = c(person("Laura B.", "Balzer"), person("Joshua", "Schwab")),
+  year = "2026",
+  note = paste("R package version", meta$Version),
+  url = "https://github.com/LauraBalzer/crtmle",
+  textVersion = paste0("Balzer L.B., Schwab J. (2026). crtmle: ", meta$Title,
+                       ". R package version ", meta$Version,
+                       ". https://github.com/LauraBalzer/crtmle")
+)
+
+bibentry(
+  bibtype = "Article",
+  header = "To cite Two-Stage TMLE:",
+  title = "Two-Stage {TMLE} to reduce bias and improve efficiency in cluster randomized trials",
+  author = c(person("Laura B.", "Balzer"), person("Mark", "van der Laan"),
+             person("James", "Ayieko"), person("Moses", "Kamya"),
+             person("Gabriel", "Chamie"), person("Joshua", "Schwab"),
+             person("Diane V.", "Havlir"), person("Maya L.", "Petersen")),
+  journal = "Biostatistics",
+  year = "2023",
+  volume = "24",
+  number = "2",
+  pages = "502--517",
+  doi = "10.1093/biostatistics/kxab043",
+  textVersion = paste("Balzer L.B., van der Laan M., Ayieko J., Kamya M., Chamie G., Schwab J.,",
+                      "Havlir D.V., Petersen M.L. (2023). Two-Stage TMLE to reduce bias and improve",
+                      "efficiency in cluster randomized trials. Biostatistics 24(2):502-517.",
+                      "doi:10.1093/biostatistics/kxab043")
+)
+
+bibentry(bibtype = "Article",
+  title        = "{ltmle}: An {R} Package Implementing Targeted Minimum Loss-Based Estimation for Longitudinal Data",
+  author       = c(person(given = c("Samuel", "D."),
+                          family = "Lendle",
+                          email = "lendle@berkeley.edu"),
+                   person(given = "Joshua",
+                          family = "Schwab"),
+                   person(given = c("Maya", "L."),
+                          family = "Petersen"),
+                   person(given = c("Mark", "J."),
+                          family = "van der Laan")),
+  journal      = "Journal of Statistical Software",
+  year         = "2017",
+  volume       = "81",
+  number       = "1",
+  pages        = "1--21",
+  doi          = "10.18637/jss.v081.i01",
+
+  header       = "To cite ltmle, which crtmle uses for Stage 1 and the single-stage estimators:"
+)
