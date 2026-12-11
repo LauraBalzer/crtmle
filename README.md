@@ -174,15 +174,14 @@ This work was supported, in part, by the National Institutes of Health under awa
 
 ## References
 
+* Balzer L.B., van der Laan M., Petersen M., SEARCH Consortium (2016).
+  Adaptive pre-specification in randomized trials with and without
+  pair-matching. *Statistics in Medicine* 35(10):4528-4545. <https://doi.org/10.1002/sim.7023>
 * Balzer L.B., van der Laan M., Ayieko J., Kamya M., Chamie G., Schwab J.,
   Havlir D.V., Petersen M.L. (2023). Two-Stage TMLE to reduce bias and improve
   efficiency in cluster randomized trials. *Biostatistics* 24(2):502-517.
   <https://doi.org/10.1093/biostatistics/kxab043>
-* Balzer L.B., van der Laan M., Petersen M., SEARCH Consortium (2016).
-  Adaptive pre-specification in randomized trials with and without
-  pair-matching. *Statistics in Medicine* 35(10):4528-4545.
-* Benitez A. *et al.* (2023). Comparative methods for the analysis of
-  cluster randomized trials. arXiv:2110.09633.
+* Benitez A, Petersen ML, van der Laan MJ, Santos N, Butrick E, Walker D, Ghosh R, Otieno P, Waiswa P, Balzer LB. Defining and estimating effects in cluster randomized trials: A methods comparison (2023). *Statistics in Medicine* 42(19):3443-3466. <https://doi.org/10.1002/sim.9813>
 * Lendle S.D., Schwab J., Petersen M.L., van der Laan M.J. (2017). ltmle: An R
   Package Implementing Targeted Minimum Loss-Based Estimation for Longitudinal
   Data. *Journal of Statistical Software* 81(1):1-21.
