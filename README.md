@@ -1,7 +1,7 @@
 # crtmle
 
 `crtmle` implements Targeted Machine Learning Estimation (TMLE) for estimation
-and inference in cluster randomized trials (CRTs), where strategies are
+and inference in randomized trials. The focus is cluster randomized trials (CRTs), where strategies are
 randomized to groups (e.g. communities or health facilities). The main approach
 is Two-Stage TMLE, which was developed to minimize missing data bias and
 maximize power in CRTs (Balzer et al. *Biostats*, 2023). In Stage 1, a TMLE is
@@ -13,6 +13,8 @@ package also includes a more conventional single-stage TMLE, which pools across
 clusters and individuals to simultaneously account for missing/censored
 outcomes at individual-level and evaluate the effect of the cluster-level
 intervention.
+
+Stage 2 can also be applied to individually randomized trials to data-adaptively select the adjustment approach that maximizes empirical efficiency.
 
 `citation("crtmle")` gives the references for the package and relevant
 publications.
@@ -158,8 +160,17 @@ and 1,000 under the null), are archived on Zenodo, [doi:10.5281/zenodo.24989584]
 with their true values, a manifest giving the seed and checksum of each
 dataset, and the code that produced and checks them. They are the datasets used
 for the paper, and they can be regenerated with `sim_crt_ratio()` and the seeds
-in the manifest. The simulation study was funded by the National Institute of
-Mental Health of the National Institutes of Health (award `R01MH140685`).
+in the manifest. 
+
+## Funding
+
+This work was supported, in part, by the National Institutes of Health under award: R01MH140685. The content is solely the responsibility of the authors and does not necessarily represent the official views of the National Institutes of Health.
+
+## Disclosures
+
+`Claude` was used repackage and validate code written by Balzer and Schwab from the following repos. `Claude` was also used to generate initial documentation, the vignettes, checks, and other objects for the package. All AI-assisted code was manually reviewed, debugged, and validated:
+* https://github.com/LauraBalzer/TwoStageTMLE
+* https://github.com/LauraBalzer/search_sapphire_hiv_endpts
 
 ## References
 
