@@ -1,0 +1,195 @@
+---
+title: "Two-Stage TMLE with Ratio-Type Endpoints"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Two-Stage TMLE for Ratio Endpoints}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+This vignette walks through estimation and inference for a cluster randomized trial (CRT) where the outcome is relevant for a group that is subject to missingness and/or impacted by the intervention strategy. These types of outcomes arise when studying the HIV care cascade, the HIV prevention continuum, and incidence among persons who remain at-risk (e.g., Petersen et al. *JAMA*, 2017; Balzer et al. arXiv/1808.03231, 2018; Havlir et al., *NEJM*, 2019; Balzer et al. *Epi*, 2020; Balzer et al. *Biostats*, 2023; Nugent et al., *Biostats*, 2024; Marquez et al. *CID*, 2024; Abbott et al. *CID*, 2024; Landsiedel et al., *AJE*, 2026).
+
+This vignette is built from **Nakato et al. Stat Med (2026)**, which studied CRTs that aimed to improve reach into the target population **and** health outcomes among those who would benefit. Specifically, the motivation is evaluating **HIV prevention strategy** that aims to improve risk screening and uptake of PrEP/PEP among persons at-risk. This scenario is common but creates a multilevel-mediation-missing data problem:
+
+* The intervention $A$ is the cluster-level, but risk $Y1^*$ and PrEP/PEP uptake $Y2$ are at the individual-level.
+* The cluster-level intervention $A$ is intended to expand risk screening $M$ and increase uptake of biomedical prevention $Y2$. In other words, there is a direct effect of the strategy $A$ on uptake $Y2$ and an indirect effect through screening $M$.
+* Screening $M$ is also the key measurement indicator. The focus population is all persons with HIV risk ($Y1^*=1$); however,  risk status $Y1^*$ is observed only among those screened (i.e., when $M = 1$). We work with the observed $Y1 = M \times Y1^*$.
+  
+Simply restricting to those participate in screening is inappropriate, because screening mediates the intervention effect. Restricting to those who are screened and eligible ($Y1 = 1$) inherits the same problem. The following outlines how we can define, identify, and evaluate the total effect in such CRTs using Two-Stage TMLE, as detailed in last section. 
+
+
+## Simulating the data 
+
+Using `sim_crt_ratio`, we can simulate a CRT according to the data generating process in Nakato et al. *Stat Med*, 2026.
+
+```{r dgp}
+library(crtmle)
+library(data.table)
+
+set.seed(2026)
+
+dat <- sim_crt_ratio(J=20, # number of clusters
+                     n_mean=120, # average number of particants per cluster
+                     n_sd=0) # standard deviation of cluster size
+head(dat)
+```
+
+* `id`: cluster id
+* `n`: cluster size
+* `E1`, `E2`: cluster-level covariates
+* `W1`, `W2`, `W3`: individual-level covariates
+* `A`: cluster-level intervention indicator (randomized)
+* `M`: indicator of participating in screening 
+* `Y1`: indicator of *observed* HIV risk: $Y1 = M \times Y1^*$
+* `Y2`: indicator of PrEP/PEP uptake
+
+In the simulated CRT,  **`r round(100 * mean(dat$M))`%** of individuals are screened;
+**`r round(100 * mean(dat$Y2))`%** start PrEP/PEP.
+
+> Note: The paper's simulated datasets at 50 clusters (1,000 trials with an effect and 1,000 under the null), with their true values, are archived on Zenodo,
+[doi:10.5281/zenodo.24989584](https://doi.org/10.5281/zenodo.24989584). They can be regenerated with `sim_crt_ratio()` and
+the seeds in the manifest there.
+
+
+## Stage 1: Estimating the ratio endpoint in each cluster.
+
+The Stage 1 estimand for each cluster is the PrEP/PEP uptake, divided by the adjusted prevalence of HIV risk:
+$$
+Y^c \;=\; \frac{\mathbb{P}(Y2 = 1)}{\mathbb{E}\!\bigl[\mathbb{P}(Y1 = 1 \mid M = 1, W)\bigr]}
+$$
+
+See Section "Two-Stage TMLE Overview" for details.
+
+In these simulations, the numerator is fully observed. The denominator's outcome $Y1$ is observed only among the screened $M$; we recode `Y` to `NA` when `M = 0`,
+
+```{r Y1_obs}
+dat[, Y1_obs := fifelse(M == 1L, as.numeric(Y1), NA_real_)]
+```
+
+Then we can implement `stage1_ratio()` to estimate $Y^c$.
+
+```{r stage1}
+s1 <- stage1_ratio(
+  dat, # dataset 
+  num_col = "Y2", # outcome for the numerator 
+  den_col = "Y1_obs", # outcome for the denominator
+  den_adj = c("W1", "W2", "W3"),        # adjustment set for the denominator
+  sl_library = c("SL.mean", "SL.glm"),  # small library for vignette speed
+  clust_cov = c("E1", "E2")             # cluster-level covariates
+)
+```
+
+For comparison, `stage1_apply()` computes the alternatives that
+condition on post-treatment variables, and use the unadjusted estimator in the denominator:
+
+```{r stage1-compare}
+naive <- stage1_apply(dat, function(oc) c(
+  screened = mean(oc[M == 1, Y2]),               # P(Y2 | M = 1)
+  eligible = mean(oc[Y1 == 1, Y2]),              # P(Y2 | Y1 = 1)
+  unadj    = mean(oc$Y2) / mean(oc[M == 1, Y1])  # empirical denominator
+))
+s1 <- merge(s1, naive[, .(id, screened, eligible, unadj)], by = "id")
+s1[, .(id, A, E1, E2, screened, eligible, unadj, tmle = est)]
+```
+
+Each row is one cluster:
+
+* `screened` $\mathbb{P}(Y2 | M = 1)$: expected to be biased for the total effect, because it conditions on the post-treatment screening indicator --- blocking the indirect effect. 
+* `eligible` $\mathbb{P}(Y2 | Y1 = 1)$: expected to be biased for the total effect, because it conditions on screening at-risk.
+* `unadj`: expected to be biased, because it fails to adjust for differential missingness in the denominator.
+* **`tmle`** (`est`):  the recommended endpoint and the one passed to Stage 2.
+
+> **Missingness on the numerator.** If the numerator is also subject to missingness, we can implement an analogous approach to account for differential missingness via `num_adj`.
+
+> **Time-varying covariates.** In either the numerator or denominator, we can adjust for baseline and time-varying (i.e., post-treatment) covariates by simply including them in `num_adj` and `den_adj` as appropriate.
+
+
+## Stage 2: Estimating the intervention efffect.
+
+In Stage 2, we use the estimated endpoints from Stage 1 to evaluate the intervention with maximum precision. See Section "Two-Stage TMLE Overview" for details.
+
+```{r stage2}
+s2_in <- copy(s1)
+# rename the outcome
+s2_in[, Y := est]
+
+# call stage2_tmle
+est <- suppressWarnings(stage2_tmle(
+  data = s2_in, # data
+  effect = "difference", # scale
+  level = "cluster", # weighting
+  aps = TRUE, # use TMLE with Adaptive Pre-specification
+  outcome_adj = c("E1", "E2"), # Candidates for the outcome regression
+  pscore_adj = c("E1", "E2") # Candidates for the pscore
+))
+# summarize the results
+est
+
+est[, .(est, ci_lo, ci_hi, se, pval, q_adj, g_adj)]
+```
+
+
+Inference for Two-Stage TMLE is based on the estimated influence curve, as detailed in Section 3.3 of Balzer et al. *Biostats*
+(2023). Briefly, the approach assumes the contribution from estimating $Y^c$ in Stage 1 is asymptotically negligible and the Stage 2 estimators satisfy the usual regularity conditions. To account for data-adaptive selection of the Stage 2 estimation approach (via Adaptive Pre-specification; `stage2_tmle(aps = TRUE)`), we can obtain a cross-validated variance estimate with the `cv_*` columns.  
+
+```{r cv}
+est[, .(cv_est, cv_ci_lo, cv_ci_hi, cv_se, cv_pval)]
+```
+
+# Two-Stage TMLE - Overview
+
+## Defining the Causal Effect
+
+We formally define the total effect of the cluster-level strategy as
+$$
+\Psi\;=\; \mathbb{E}[ Y^{c*}(1) - Y^{c*}(0)]
+$$
+where counterfactual, cluster-level outcome is 
+$$
+Y^{c*}(a) \;=\; \mathbb{P}[Y2(a)=1 \mid Y1^*=1]
+$$
+The key is that we are condition on the underlying (partially unobserved) focus population: persons with HIV risk. Such parameters are sometimes called **"Counterfactual Strata Effects"**. As detailed in Benitez et al. *Stat Med* (2023), we can include weights to target effects weighting clusters equally (as above) or weighting individuals equally.  
+
+## Two-Stage TMLE - Overview
+
+In Stage 1, we take each cluster separately to identify and estimate the endpoint in each cluster. Since the cluster-level covariates and intervention are constant in each cluster, they can be ignored. The Stage 1 causal estimand simplifies to 
+$$ Y^{c*} \;=\; \mathbb{P}(Y2=1 \mid Y1^*=1)$$
+which we can rewrite as the **ratio**:
+$$ 
+Y^{c*} \;=\; \frac{\mathbb{P}(Y2=1, Y1^*=1)}{\mathbb{P}( Y1^*=1)}
+$$
+We can then identify the numerator and denominator: 
+$$
+Y^c \;=\; \frac{\mathbb{P}(Y2 = 1)}{\mathbb{E}\!\bigl[\mathbb{P}(Y1 = 1 \mid M = 1, W)\bigr]}
+$$
+with details in Nakato et al. *Stat Med*, 2026. The numerator  is the  proportion with the outcome (i.e., PrEP/PEP. uptake) and the denominator is the adjusted prevalence of the focus group (i.e., proportion with HIV risk), accounting for differential missingness.
+
+
+Our Stage 2 statistical estimand is 
+$$
+\Psi\;=\; \mathbb{E}\!\bigl[ \mathbb{E}(Y^{c} | A=1, E) - \mathbb{E}(Y^{c} | A=0, E)] \bigr]
+$$
+where we emphasize that adjustment for cluster-level covariates $E$ is to improve precision and power. (There is no confounding in CRTs.) For estimation and inference, we then run a cluster-level TMLE using Adaptive Pre-specification to select the adjustment approach to maximize precision and power (Balzer et al. *Stat Med*, 2016; Balzer et al. *Biometrics*, 2024; Balzer et al. *Clin Trials*, 2026.) 
+
+
+<!-- ## Single-stage alternative - NOT RECOMMENDED - -->
+
+<!-- `single_stage_ratio()` estimates the same kind of ratio in one step: by arm, -->
+<!-- the (adjusted) prevalence of the outcome divided by the (adjusted) prevalence -->
+<!-- of eligibility, each from a single-stage TMLE over all participants, with -->
+<!-- cluster-level influence curves (`id_col`) and the delta method on the log -->
+<!-- scale: -->
+
+<!-- ```{r single-stage-ratio} -->
+<!-- single_stage_ratio(dat, num_col = "Y2", den_col = "Y1_obs", -->
+<!--                    den_adj = c("W1", "W2", "W3"), id_col = "id") -->
+<!-- ``` -->
+
+<!-- `txt_*` and `con_*` are each arm's ratio, `abs_*` their difference and -->
+<!-- `rel_*` their ratio. It targets the individual-level ratio (pooling the -->
+<!-- participants of all clusters), while the two-stage estimator above targets the -->
+<!-- cluster-level effect (each cluster weighted equally). -->
