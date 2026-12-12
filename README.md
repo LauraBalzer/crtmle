@@ -1,7 +1,9 @@
 # crtmle
 
 `crtmle` implements Targeted Machine Learning Estimation (TMLE) for estimation
-and inference in randomized trials. The focus is cluster randomized trials (CRTs), where strategies are
+and inference in randomized trials. 
+
+* The focus is cluster randomized trials (CRTs), where strategies are
 randomized to groups (e.g. communities or health facilities). The main approach
 is Two-Stage TMLE, which was developed to minimize missing data bias and
 maximize power in CRTs (Balzer et al. *Biostats*, 2023). In Stage 1, a TMLE is
@@ -14,7 +16,7 @@ clusters and individuals to simultaneously account for missing/censored
 outcomes at individual-level and evaluate the effect of the cluster-level
 intervention.
 
-Stage 2 can also be applied to individually randomized trials to data-adaptively select the adjustment approach that maximizes empirical efficiency.
+* TMLE with Adaptive Pre-specification (Stage 2) is also applicable to individually randomized trials. See, for example, Balzer et al. *Biometrics*, 2024 and Balzer et al. *Clin Trials*, 2026.
 
 `citation("crtmle")` gives the references for the package and relevant
 publications.
@@ -35,23 +37,25 @@ install.packages("crtmle")
 ```r
 library(crtmle)
 
-# One simulated pair-matched CRT with a mean-type endpoint subject to missingness
+# One simulated pair-matched CRT with J=30 clusters of size {100, 150, 200}
+# and where the individual-level endpoint is subject to missingness
 set.seed(1)
 d <- sim_crt_mean(J = 30, n = c(100, 150, 200))
 
 # Stage 1: within each cluster, a TMLE of the mean outcome that adjusts for
-# differential measurement on X1, X2 and the post-baseline M
+# differential missingness on Y by individual baseline covariates: X1, X2 and the post-baseline M
 s1 <- stage1_mean(d, "Y", adj_covars = c("X1", "X2", "M"),
                   clust_cov = c("X1.c", "X2.c"))
 s1$Y <- s1$est
 
 # Stage 2: cluster-level TMLE of the additive effect (difference), with Adaptive
 # Pre-specification choosing among no adjustment, X1.c and X2.c
+# using working GLMs for the outcome regression & known propensity score
 stage2_tmle(s1, effect = "difference", break_match = FALSE, aps = TRUE,
             outcome_adj = c("X1.c", "X2.c"), pscore_adj = c("X1.c", "X2.c"))
 ```
 
-For details, see `vignette("two-stage-tmle")`, `vignette("mediated-missing")`
+For details, see `vignette("two-stage-intro")`, `vignette("two-stage-ratio")`
 and `vignette("reproduce-paper")`.
 
 ## Two-Stage TMLE
@@ -63,10 +67,9 @@ and `vignette("reproduce-paper")`.
 * `stage1_ratio()` estimates a ratio-type endpoint in each cluster by applying TMLE
   twice, once for the numerator and once for the denominator. These endpoints
   correspond to Counterfactual Strata Effects and arise when the focus population
-  is subject to missingness and/or impacted by the trial arm. See vignettes for
-  examples.
+  is subject to missingness and/or impacted by the trial arm. See vignette("two-stage-ratio").
 * `stage1_apply()` maps any user-specified estimator for Stage 1 over the clusters and
-  returns the cluster table that Stage 2 uses.
+  returns the cluster table that Stage 2 uses. See vignette("two-stage-ratio").
 
 ### Stage 2: generate effectiveness estimates
 
@@ -94,9 +97,6 @@ and `vignette("reproduce-paper")`.
   sum to the number of clusters (to the number of rows for individual-level data
   at the individual level). When the data have no `alpha` column, weights are
   computed with `add_weights()`.
-* The influence curve is checked to have mean about zero
-  (`|mean| <= sd / (sqrt(n) log n)`): an error when the targeting step ran, a
-  warning when it did not.
 * When the degrees of freedom `df` (the number of clusters - 2, or the number of
   pairs - 1 when keeping the matches, `break_match = FALSE`) are at most 40,
   inference uses a t-distribution with `df` degrees of freedom. For larger CRTs,
@@ -172,7 +172,7 @@ This work was supported, in part, by the National Institutes of Health under awa
 * https://github.com/LauraBalzer/TwoStageTMLE
 * https://github.com/LauraBalzer/search_sapphire_hiv_endpts
 
-## References
+## Key References
 
 * Balzer L.B., van der Laan M., Petersen M., SEARCH Consortium (2016).
   Adaptive pre-specification in randomized trials with and without
